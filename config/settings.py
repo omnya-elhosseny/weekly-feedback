@@ -29,6 +29,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "health",
     "pages",
+    "teams",
 ]
 
 MIDDLEWARE = [
