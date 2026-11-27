@@ -36,9 +36,9 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = []
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASE_ENGINE = os.environ.get("DB_ENGINE", "django.db.backends.sqlite3")
-if DATABASE_ENGINE == "django.db.backends.sqlite3":
-    DATABASE_NAME = os.environ.get("DB_NAME", str(BASE_DIR / "db.sqlite3"))
+DATABASE_ENGINE = os.environ.get("DB_ENGINE", "django.db.backends.postgresql")
+if DATABASE_ENGINE == "django.db.backends.postgresql":
+    DATABASE_NAME = os.environ.get("DB_NAME", str(BASE_DIR / "db.postgresql"))
 else:
     DATABASE_NAME = os.environ.get("DB_NAME", "weekly_feedback")
 
