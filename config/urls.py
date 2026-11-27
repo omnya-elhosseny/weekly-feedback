@@ -3,5 +3,9 @@
 from django.urls import path
 
 from health.views import health_check
+from pages.views import home
 
-urlpatterns = [path("health/", health_check, name="health_check")]
+urlpatterns = [
+    path("", home, name="home"),
+    path("health/", health_check, name="health_check"),
+]

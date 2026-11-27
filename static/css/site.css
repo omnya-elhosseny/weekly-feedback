@@ -1,0 +1,128 @@
+:root {
+    color-scheme: light;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #202b3c;
+    background: #f5f7fa;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    min-width: 0;
+    min-height: 100vh;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+a {
+    color: #174ea6;
+}
+
+a:focus-visible {
+    outline: 3px solid #e5a500;
+    outline-offset: 3px;
+}
+
+.skip-link {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 1;
+    padding: 0.65rem 0.9rem;
+    transform: translateY(-160%);
+    background: #fff;
+    border-radius: 0.35rem;
+}
+
+.skip-link:focus {
+    transform: translateY(0);
+}
+
+.site-header {
+    background: #fff;
+    border-bottom: 1px solid #dce2ea;
+}
+
+.site-header__inner,
+.content-shell {
+    width: min(100% - 2rem, 72rem);
+    margin-inline: auto;
+}
+
+.site-header__inner {
+    min-height: 4.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 0.75rem;
+}
+
+.brand {
+    color: #202b3c;
+    font-size: 1.1rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.site-nav {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+}
+
+.site-nav__identity {
+    color: #526174;
+    overflow-wrap: anywhere;
+}
+
+.content-shell {
+    flex: 1;
+    padding-block: clamp(2rem, 6vw, 4.5rem);
+}
+
+h1 {
+    margin: 0 0 1rem;
+    color: #162336;
+    font-size: clamp(1.8rem, 4vw, 2.5rem);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.intro {
+    max-width: 44rem;
+    margin: 0;
+    color: #526174;
+    font-size: 1.125rem;
+    line-height: 1.6;
+}
+
+.site-footer {
+    padding-block: 1.25rem;
+    color: #526174;
+    background: #fff;
+    border-top: 1px solid #dce2ea;
+    font-size: 0.9rem;
+}
+
+.site-footer .content-shell {
+    padding-block: 0;
+}
+
+@media (max-width: 36rem) {
+    .site-header__inner {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .site-nav {
+        justify-content: flex-start;
+    }
+}
