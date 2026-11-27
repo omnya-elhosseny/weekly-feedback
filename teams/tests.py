@@ -1,4 +1,5 @@
-from django.contrib.auth import get_user_model
+from django.contrib.auth import authenticate, get_user_model
+from django.core import mail
 from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -210,3 +211,195 @@ class MembershipModelTests(TestCase):
                     user=self.create_user("unsupported-role"),
                     role="owner",
                 )
+
+
+class MemberManagementTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        self.admin = get_user_model().objects.create_user(
+            username="admin",
+            password="Admin!StrongerPassword47",
+        )
+        self.admin_membership = Membership.objects.create(
+            team=self.team,
+            user=self.admin,
+            role=Membership.Role.ADMIN,
+        )
+        self.member_data = {
+            "username": "new-member",
+            "password1": "Saxophone!Maple47",
+            "password2": "Saxophone!Maple47",
+        }
+        self.client.force_login(self.admin)
+
+    def create_member(self, username="member"):
+        user = get_user_model().objects.create_user(
+            username=username,
+            password="Member!Password734",
+        )
+        membership = Membership.objects.create(
+            team=self.team,
+            user=user,
+            role=Membership.Role.MEMBER,
+        )
+        return user, membership
+
+    def test_admin_creates_active_member_who_can_log_in_without_email(self):
+        response = self.client.post(
+            reverse("member_management"), self.member_data
+        )
+
+        self.assertRedirects(response, reverse("member_management"))
+        user = get_user_model().objects.get(username="new-member")
+        membership = Membership.objects.get(user=user)
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password("Saxophone!Maple47"))
+        self.assertNotEqual(user.password, "Saxophone!Maple47")
+        self.assertEqual(membership.team, self.team)
+        self.assertEqual(membership.role, Membership.Role.MEMBER)
+        self.assertTrue(membership.is_active)
+        self.assertIsNotNone(
+            authenticate(username="new-member", password="Saxophone!Maple47")
+        )
+        member_client = Client()
+        self.assertTrue(
+            member_client.login(username="new-member", password="Saxophone!Maple47")
+        )
+        self.assertEqual(member_client.get(reverse("dashboard")).status_code, 200)
+        self.assertEqual(mail.outbox, [])
+
+    def test_duplicate_username_shows_error_without_creating_account(self):
+        original_counts = (get_user_model().objects.count(), Membership.objects.count())
+
+        response = self.client.post(
+            reverse("member_management"),
+            {**self.member_data, "username": "admin"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("username", response.context["form"].errors)
+        self.assertEqual(
+            (get_user_model().objects.count(), Membership.objects.count()),
+            original_counts,
+        )
+
+    def test_invalid_member_password_shows_error_without_creating_account(self):
+        response = self.client.post(
+            reverse("member_management"),
+            {
+                **self.member_data,
+                "password1": "password",
+                "password2": "password",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("password2", response.context["form"].errors)
+        self.assertFalse(get_user_model().objects.filter(username="new-member").exists())
+
+    def test_removing_member_deactivates_login_and_preserves_membership(self):
+        member, membership = self.create_member()
+        member_client = Client()
+        self.assertTrue(
+            member_client.login(username="member", password="Member!Password734")
+        )
+
+        confirmation = self.client.get(
+            reverse("remove_member", args=[membership.pk])
+        )
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertTrue(Membership.objects.get(pk=membership.pk).is_active)
+
+        response = self.client.post(
+            reverse("remove_member", args=[membership.pk])
+        )
+
+        self.assertRedirects(response, reverse("member_management"))
+        membership.refresh_from_db()
+        member.refresh_from_db()
+        self.assertFalse(membership.is_active)
+        self.assertFalse(member.is_active)
+        self.assertEqual(member_client.get(reverse("dashboard")).status_code, 302)
+        self.assertIsNone(
+            authenticate(username="member", password="Member!Password734")
+        )
+
+    def test_admin_cannot_remove_designated_administrator(self):
+        for method in (self.client.get, self.client.post):
+            response = method(
+                reverse("remove_member", args=[self.admin_membership.pk])
+            )
+            self.assertEqual(response.status_code, 404)
+
+        self.admin.refresh_from_db()
+        self.admin_membership.refresh_from_db()
+        self.assertTrue(self.admin.is_active)
+        self.assertTrue(self.admin_membership.is_active)
+
+    def test_anonymous_users_cannot_manage_members(self):
+        member, membership = self.create_member()
+        anonymous_client = Client()
+
+        self.assertEqual(
+            anonymous_client.post(
+                reverse("member_management"), self.member_data
+            ).status_code,
+            302,
+        )
+        self.assertEqual(
+            anonymous_client.post(
+                reverse("remove_member", args=[membership.pk])
+            ).status_code,
+            302,
+        )
+        member.refresh_from_db()
+        membership.refresh_from_db()
+        self.assertTrue(member.is_active)
+        self.assertTrue(membership.is_active)
+
+    def test_ordinary_members_cannot_manage_members(self):
+        member, membership = self.create_member()
+        member_client = Client()
+        self.assertTrue(
+            member_client.login(username="member", password="Member!Password734")
+        )
+
+        self.assertEqual(member_client.get(reverse("member_management")).status_code, 403)
+        self.assertEqual(
+            member_client.post(
+                reverse("member_management"), self.member_data
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            member_client.post(
+                reverse("remove_member", args=[membership.pk])
+            ).status_code,
+            403,
+        )
+        self.assertEqual(get_user_model().objects.count(), 2)
+        self.assertTrue(member.is_active)
+        self.assertTrue(membership.is_active)
+
+    def test_member_management_post_actions_require_csrf(self):
+        member, membership = self.create_member()
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.admin)
+        csrf_client.get(reverse("member_management"))
+
+        create_response = csrf_client.post(
+            reverse("member_management"),
+            {**self.member_data, "username": "blocked-member"},
+        )
+        self.assertEqual(create_response.status_code, 403)
+
+        csrf_client.get(reverse("remove_member", args=[membership.pk]))
+        remove_response = csrf_client.post(
+            reverse("remove_member", args=[membership.pk])
+        )
+        self.assertEqual(remove_response.status_code, 403)
+        self.assertTrue(member.is_active)
+        self.assertTrue(membership.is_active)
+        self.assertFalse(
+            get_user_model().objects.filter(username="blocked-member").exists()
+        )

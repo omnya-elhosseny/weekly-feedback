@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Manage team members{% endblock %}
+{% block page_title %}Manage team members{% endblock %}
+
+{% block content %}
+    <section aria-labelledby="create-member-heading">
+        <h2 id="create-member-heading">Add a member</h2>
+        <form method="post" action="{% url 'member_management' %}" class="auth-form">
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+            {% for field in form %}
+                <div class="form-field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {{ field.errors }}
+                    {% if field.help_text %}<div class="help-text">{{ field.help_text }}</div>{% endif %}
+                </div>
+            {% endfor %}
+            <button type="submit">Create member account</button>
+        </form>
+    </section>
+
+    <section class="member-list" aria-labelledby="member-list-heading">
+        <h2 id="member-list-heading">Current members</h2>
+        {% if members %}
+            <ul>
+                {% for membership in members %}
+                    <li>
+                        <span>{{ membership.user.get_username }}</span>
+                        <a href="{% url 'remove_member' membership.id %}">Remove</a>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p>No members have been added yet.</p>
+        {% endif %}
+    </section>
+{% endblock %}

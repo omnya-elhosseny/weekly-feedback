@@ -5,4 +5,7 @@
 
 {% block content %}
     <p class="intro">You are signed in to the team feedback workspace.</p>
+    {% if is_team_admin %}
+        <p><a href="{% url 'member_management' %}">Manage team members</a></p>
+    {% endif %}
 {% endblock %}

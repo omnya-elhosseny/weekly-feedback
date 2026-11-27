@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Remove team member{% endblock %}
+{% block page_title %}Remove team member{% endblock %}
+
+{% block content %}
+    <p>Remove {{ membership.user.get_username }} from the team? They will no longer be able to sign in. Existing feedback will remain attributed to this account.</p>
+    <form method="post" action="{% url 'remove_member' membership.id %}">
+        {% csrf_token %}
+        <button type="submit">Remove member</button>
+        <a href="{% url 'member_management' %}">Cancel</a>
+    </form>
+{% endblock %}

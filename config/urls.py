@@ -5,7 +5,7 @@ from django.urls import path
 
 from health.views import health_check
 from pages.views import dashboard, home
-from teams.views import setup
+from teams.views import member_management, remove_member, setup
 
 urlpatterns = [
     path("", home, name="home"),
@@ -13,5 +13,11 @@ urlpatterns = [
     path("logout/", LogoutView.as_view(), name="logout"),
     path("dashboard/", dashboard, name="dashboard"),
     path("setup/", setup, name="setup"),
+    path("team/members/", member_management, name="member_management"),
+    path(
+        "team/members/<int:membership_id>/remove/",
+        remove_member,
+        name="remove_member",
+    ),
     path("health/", health_check, name="health_check"),
 ]
