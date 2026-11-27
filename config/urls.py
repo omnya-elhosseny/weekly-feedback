@@ -1,11 +1,15 @@
 """URL configuration for the minimal project."""
 
+from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 
 from health.views import health_check
-from pages.views import home
+from pages.views import dashboard, home
 
 urlpatterns = [
     path("", home, name="home"),
+    path("login/", LoginView.as_view(template_name="registration/login.html"), name="login"),
+    path("logout/", LogoutView.as_view(), name="logout"),
+    path("dashboard/", dashboard, name="dashboard"),
     path("health/", health_check, name="health_check"),
 ]
