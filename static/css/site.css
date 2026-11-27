@@ -144,6 +144,28 @@ a:focus-visible {
     color: #a52626;
 }
 
+.help-text {
+    color: #526174;
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+
+.message {
+    margin: 0 0 1rem;
+    padding: 0.8rem 1rem;
+    border-radius: 0.35rem;
+}
+
+.message--success {
+    color: #174d2a;
+    background: #e7f5eb;
+}
+
+.message--error {
+    color: #8f1e1e;
+    background: #fbeaea;
+}
+
 .content-shell {
     flex: 1;
     padding-block: clamp(2rem, 6vw, 4.5rem);

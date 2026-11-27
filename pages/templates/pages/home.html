@@ -5,4 +5,7 @@
 
 {% block content %}
     <p class="intro">A shared space for structured team feedback and retrospectives.</p>
+    {% if setup_available %}
+        <p><a href="{% url 'setup' %}">Set up your team</a></p>
+    {% endif %}
 {% endblock %}

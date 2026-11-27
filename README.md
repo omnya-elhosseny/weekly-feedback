@@ -54,6 +54,10 @@ python3 manage.py migrate
 python3 manage.py runserver
 ```
 
+On the first visit, open `http://127.0.0.1:8000/setup/` to create the team and
+its first administrator account. Setup is disabled after the team is created;
+the administrator can then sign in at `/login/`.
+
 Run Django tests with its isolated test database (for PostgreSQL this is a
 separate `test_` database created for the test run):
 

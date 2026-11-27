@@ -5,11 +5,13 @@ from django.urls import path
 
 from health.views import health_check
 from pages.views import dashboard, home
+from teams.views import setup
 
 urlpatterns = [
     path("", home, name="home"),
     path("login/", LoginView.as_view(template_name="registration/login.html"), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("dashboard/", dashboard, name="dashboard"),
+    path("setup/", setup, name="setup"),
     path("health/", health_check, name="health_check"),
 ]

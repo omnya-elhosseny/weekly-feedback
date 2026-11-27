@@ -29,6 +29,13 @@
         </div>
     </header>
     <main id="main-content" class="content-shell">
+        {% if messages %}
+            <div class="messages" aria-live="polite">
+                {% for message in messages %}
+                    <p class="message message--{{ message.tags }}">{{ message }}</p>
+                {% endfor %}
+            </div>
+        {% endif %}
         <h1>{% block page_title %}{{ page_title }}{% endblock %}</h1>
         {% block content %}{% endblock %}
     </main>
