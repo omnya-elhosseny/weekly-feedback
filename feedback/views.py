@@ -7,6 +7,7 @@ from django.views.decorators.http import require_http_methods
 from cycles.models import Cycle
 from feedback.forms import FeedbackSubmissionForm
 from feedback.models import Feedback
+from feedback.queries import can_view_shared_board, personal_feedback_queryset
 from feedback.services import (
     FeedbackAlreadySubmitted,
     FeedbackUnavailable,
@@ -32,10 +33,10 @@ def submit(request):
             {"page_title": "Your feedback", "cycle": None},
         )
 
-    existing_entry = Feedback.objects.filter(
-        cycle=cycle,
-        author=request.user,
-    ).first()
+    existing_entry = personal_feedback_queryset(
+        request.user,
+        membership,
+    ).filter(cycle=cycle).first()
     if existing_entry is not None:
         if request.method == "POST":
             messages.error(request, "You have already submitted feedback for this cycle.")
@@ -83,10 +84,7 @@ def board(request, cycle_id):
         team=request.team_membership.team,
         state=Cycle.State.RETROSPECTIVE,
     )
-    has_submitted = Feedback.objects.filter(
-        cycle=cycle,
-        author=request.user,
-    ).exists()
+    has_submitted = can_view_shared_board(request.user, request.team_membership, cycle)
 
     categories = []
     if has_submitted:
@@ -120,10 +118,9 @@ def board(request, cycle_id):
 @require_http_methods(["GET", "POST"])
 def edit(request, feedback_id):
     entry = get_object_or_404(
-        Feedback.objects.select_related("cycle"),
+        personal_feedback_queryset(request.user, request.team_membership)
+        .select_related("cycle"),
         pk=feedback_id,
-        author=request.user,
-        cycle__team=request.team_membership.team,
     )
     if entry.cycle.state not in (Cycle.State.OPEN, Cycle.State.RETROSPECTIVE):
         raise Http404
@@ -150,10 +147,9 @@ def edit(request, feedback_id):
 @require_http_methods(["GET", "POST"])
 def remove(request, feedback_id):
     entry = get_object_or_404(
-        Feedback.objects.select_related("cycle"),
+        personal_feedback_queryset(request.user, request.team_membership)
+        .select_related("cycle"),
         pk=feedback_id,
-        author=request.user,
-        cycle__team=request.team_membership.team,
     )
     if entry.cycle.state not in (Cycle.State.OPEN, Cycle.State.RETROSPECTIVE):
         raise Http404

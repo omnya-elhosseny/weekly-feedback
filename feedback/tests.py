@@ -6,6 +6,7 @@ from django.urls import reverse
 from cycles.models import Cycle
 from cycles.services import close_cycle, open_retrospective, start_cycle
 from feedback.models import Feedback
+from feedback.queries import can_view_shared_board, personal_feedback_queryset
 from feedback.services import (
     FeedbackUnavailable,
     delete_feedback,
@@ -502,3 +503,76 @@ class RetrospectiveBoardTests(TestCase):
         outsider_client = Client()
         outsider_client.force_login(outsider)
         self.assertEqual(outsider_client.get(self.board_url()).status_code, 403)
+
+
+class FeedbackPrivacyPolicyTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        self.admin_membership = Membership.objects.create(
+            team=self.team, user=self.admin, role=Membership.Role.ADMIN
+        )
+        self.member = user_model.objects.create_user(
+            username="member", password="Member!Password734"
+        )
+        self.member_membership = Membership.objects.create(
+            team=self.team, user=self.member, role=Membership.Role.MEMBER
+        )
+        self.cycle = start_cycle(self.admin)
+        self.member_entry = Feedback.objects.create(
+            cycle=self.cycle, author=self.member, start_text="Private member note"
+        )
+
+    def test_personal_feedback_query_scopes_to_author_and_team(self):
+        self.assertQuerySetEqual(
+            personal_feedback_queryset(self.member, self.member_membership),
+            [self.member_entry],
+        )
+        self.assertFalse(
+            personal_feedback_queryset(self.admin, self.admin_membership).exists()
+        )
+
+    def test_shared_board_policy_requires_retrospective_and_own_submission(self):
+        self.assertFalse(
+            can_view_shared_board(self.member, self.member_membership, self.cycle)
+        )
+        self.assertFalse(
+            can_view_shared_board(self.admin, self.admin_membership, self.cycle)
+        )
+
+        open_retrospective(self.admin, self.cycle.pk)
+        self.cycle.refresh_from_db()
+        self.assertTrue(
+            can_view_shared_board(self.member, self.member_membership, self.cycle)
+        )
+        self.assertFalse(
+            can_view_shared_board(self.admin, self.admin_membership, self.cycle)
+        )
+
+        Feedback.objects.create(
+            cycle=self.cycle, author=self.admin, stop_text="Admin note"
+        )
+        self.assertTrue(
+            can_view_shared_board(self.admin, self.admin_membership, self.cycle)
+        )
+
+    def test_admin_has_same_pre_retrospective_feedback_privacy_as_member(self):
+        admin_client = Client()
+        admin_client.force_login(self.admin)
+
+        response = admin_client.get(reverse("feedback_submission"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Private member note")
+        self.assertNotContains(response, "member")
+        self.assertEqual(
+            admin_client.get(reverse("feedback_edit", args=[self.member_entry.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            admin_client.get(reverse("feedback_delete", args=[self.member_entry.pk])).status_code,
+            404,
+        )
