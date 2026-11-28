@@ -150,6 +150,10 @@ a:focus-visible {
     gap: 1rem;
 }
 
+.content-shell section + section {
+    margin-top: 1.5rem;
+}
+
 .auth-form button:focus-visible,
 .nav-button:focus-visible {
     outline: 3px solid #e5a500;

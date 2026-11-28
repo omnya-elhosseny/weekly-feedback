@@ -6,7 +6,12 @@ from django.urls import reverse
 from cycles.models import Cycle
 from cycles.services import close_cycle, open_retrospective, start_cycle
 from feedback.models import Feedback
-from feedback.services import submit_feedback
+from feedback.services import (
+    FeedbackUnavailable,
+    delete_feedback,
+    edit_feedback,
+    submit_feedback,
+)
 from teams.models import Membership, Team
 
 
@@ -185,3 +190,158 @@ class FeedbackSubmissionTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(Feedback.objects.count(), 0)
+
+
+class FeedbackEditAndDeleteTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.admin,
+            role=Membership.Role.ADMIN,
+        )
+        self.owner = user_model.objects.create_user(
+            username="owner", password="Owner!Password734"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.owner,
+            role=Membership.Role.MEMBER,
+        )
+        self.other = user_model.objects.create_user(
+            username="other", password="Other!Password734"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.other,
+            role=Membership.Role.MEMBER,
+        )
+        self.cycle = start_cycle(self.admin)
+        self.entry = Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.owner,
+            start_text="Original start",
+            stop_text="Original stop",
+            continue_text="Original continue",
+        )
+        self.client.force_login(self.owner)
+        self.updated_data = {
+            "start_text": "Updated start",
+            "stop_text": "",
+            "continue_text": "Updated continue",
+        }
+
+    def url(self, name, owner_entry=None):
+        return reverse(name, args=[(owner_entry or self.entry).pk])
+
+    def test_owner_can_edit_entry_while_cycle_is_open(self):
+        response = self.client.post(
+            self.url("feedback_edit"),
+            {**self.updated_data, "author": self.other.pk},
+        )
+
+        self.assertRedirects(response, reverse("feedback_submission"))
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.author, self.owner)
+        self.assertEqual(self.entry.start_text, "Updated start")
+        self.assertEqual(self.entry.stop_text, "")
+        self.assertEqual(self.entry.continue_text, "Updated continue")
+
+    def test_owner_can_edit_entry_during_retrospective(self):
+        open_retrospective(self.admin, self.cycle.pk)
+
+        response = self.client.post(
+            self.url("feedback_edit"), self.updated_data
+        )
+
+        self.assertRedirects(response, reverse("feedback_submission"))
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.start_text, "Updated start")
+
+    def test_owner_can_delete_entry_during_retrospective(self):
+        open_retrospective(self.admin, self.cycle.pk)
+
+        response = self.client.post(self.url("feedback_delete"))
+
+        self.assertRedirects(response, reverse("feedback_submission"))
+        self.assertFalse(Feedback.objects.filter(pk=self.entry.pk).exists())
+
+    def test_editing_all_blank_feedback_is_rejected_without_changing_entry(self):
+        response = self.client.post(
+            self.url("feedback_edit"),
+            {"start_text": " ", "stop_text": "", "continue_text": "\n"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Enter feedback in at least one category.")
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.start_text, "Original start")
+
+    def test_other_member_cannot_view_or_change_entry(self):
+        self.client.force_login(self.other)
+
+        for url in (self.url("feedback_edit"), self.url("feedback_delete")):
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url).status_code, 404)
+
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.start_text, "Original start")
+        self.assertEqual(Feedback.objects.count(), 1)
+
+    def test_edit_page_does_not_expose_other_members_feedback_before_retrospective(self):
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.other,
+            start_text="Private feedback from another member",
+        )
+
+        response = self.client.get(self.url("feedback_edit"))
+
+        self.assertContains(response, "Original start")
+        self.assertNotContains(response, "Private feedback from another member")
+        self.assertNotContains(response, "other")
+
+    def test_member_without_entry_cannot_edit_or_delete_another_entry(self):
+        self.client.force_login(self.other)
+        nonexistent_entry_url = reverse("feedback_edit", args=[self.entry.pk + 100])
+        nonexistent_delete_url = reverse("feedback_delete", args=[self.entry.pk + 100])
+
+        self.assertEqual(self.client.get(nonexistent_entry_url).status_code, 404)
+        self.assertEqual(self.client.post(nonexistent_delete_url).status_code, 404)
+        self.assertEqual(Feedback.objects.count(), 1)
+
+    def test_closed_cycle_rejects_edit_and_delete_without_changing_entry(self):
+        close_cycle(self.admin, self.cycle.pk)
+
+        for url in (self.url("feedback_edit"), self.url("feedback_delete")):
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url).status_code, 404)
+
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.start_text, "Original start")
+        self.assertEqual(Feedback.objects.count(), 1)
+
+    def test_delete_requires_confirmation_and_preserves_entry_until_post(self):
+        confirmation = self.client.get(self.url("feedback_delete"))
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertTrue(Feedback.objects.filter(pk=self.entry.pk).exists())
+
+        response = self.client.post(self.url("feedback_delete"))
+
+        self.assertRedirects(response, reverse("feedback_submission"))
+        self.assertFalse(Feedback.objects.filter(pk=self.entry.pk).exists())
+
+    def test_closed_cycle_service_rejects_edit_and_delete(self):
+        close_cycle(self.admin, self.cycle.pk)
+
+        with self.assertRaises(FeedbackUnavailable):
+            edit_feedback(self.owner, self.entry.pk, self.updated_data)
+        with self.assertRaises(FeedbackUnavailable):
+            delete_feedback(self.owner, self.entry.pk)
+
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.start_text, "Original start")

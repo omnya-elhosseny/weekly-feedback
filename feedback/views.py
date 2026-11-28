@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.db import IntegrityError
 from django.http import Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from cycles.models import Cycle
@@ -10,6 +10,8 @@ from feedback.models import Feedback
 from feedback.services import (
     FeedbackAlreadySubmitted,
     FeedbackUnavailable,
+    delete_feedback,
+    edit_feedback,
     submit_feedback,
 )
 from teams.decorators import active_team_member_required
@@ -69,4 +71,63 @@ def submit(request):
         request,
         "feedback/submit.html",
         {"page_title": "Your feedback", "cycle": cycle, "form": form},
+    )
+
+
+@active_team_member_required
+@require_http_methods(["GET", "POST"])
+def edit(request, feedback_id):
+    entry = get_object_or_404(
+        Feedback.objects.select_related("cycle"),
+        pk=feedback_id,
+        author=request.user,
+        cycle__team=request.team_membership.team,
+    )
+    if entry.cycle.state not in (Cycle.State.OPEN, Cycle.State.RETROSPECTIVE):
+        raise Http404
+
+    form = FeedbackSubmissionForm(request.POST or None, instance=entry)
+    if request.method == "POST" and form.is_valid():
+        try:
+            edit_feedback(request.user, entry.pk, form.cleaned_data)
+        except FeedbackUnavailable as error:
+            raise Http404 from error
+        except Feedback.DoesNotExist as error:
+            raise Http404 from error
+        messages.success(request, "Your feedback has been updated.")
+        return redirect("feedback_submission")
+
+    return render(
+        request,
+        "feedback/edit.html",
+        {"entry": entry, "form": form, "page_title": "Edit your feedback"},
+    )
+
+
+@active_team_member_required
+@require_http_methods(["GET", "POST"])
+def remove(request, feedback_id):
+    entry = get_object_or_404(
+        Feedback.objects.select_related("cycle"),
+        pk=feedback_id,
+        author=request.user,
+        cycle__team=request.team_membership.team,
+    )
+    if entry.cycle.state not in (Cycle.State.OPEN, Cycle.State.RETROSPECTIVE):
+        raise Http404
+
+    if request.method == "POST":
+        try:
+            delete_feedback(request.user, entry.pk)
+        except FeedbackUnavailable as error:
+            raise Http404 from error
+        except Feedback.DoesNotExist as error:
+            raise Http404 from error
+        messages.success(request, "Your feedback has been deleted.")
+        return redirect("feedback_submission")
+
+    return render(
+        request,
+        "feedback/remove.html",
+        {"entry": entry, "page_title": "Delete your feedback"},
     )

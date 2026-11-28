@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Delete your feedback{% endblock %}
+{% block page_title %}Delete your feedback{% endblock %}
+
+{% block content %}
+    <p>Delete your feedback for this cycle? You can submit another entry while the cycle remains open.</p>
+    <form method="post" action="{% url 'feedback_delete' entry.id %}">
+        {% csrf_token %}
+        <button type="submit">Delete feedback</button>
+        <a href="{% url 'feedback_submission' %}">Cancel</a>
+    </form>
+{% endblock %}
