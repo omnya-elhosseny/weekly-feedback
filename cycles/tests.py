@@ -18,6 +18,7 @@ from cycles.services import (
 )
 from cycles.scheduler import (
     _resolve_local_time,
+    close_due_cycles,
     open_due_retrospectives,
     start_due_cycles,
 )
@@ -517,3 +518,88 @@ class ScheduledRetrospectiveTests(TestCase):
         self.assertEqual(open_due_retrospectives(due_time), [])
         manual_cycle.refresh_from_db()
         self.assertEqual(manual_cycle.state, Cycle.State.OPEN)
+
+
+class ScheduledCycleClosureTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.admin, role=Membership.Role.ADMIN
+        )
+        self.member = user_model.objects.create_user(
+            username="member", password="Member!Password734"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.member, role=Membership.Role.MEMBER
+        )
+        self.schedule = TeamSchedule.objects.create(
+            team=self.team,
+            cycle_start_time=time(9, 0),
+            retrospective_open_time=time(15, 0),
+            cycle_close_time=time(17, 0),
+            timezone="Africa/Cairo",
+        )
+        self.zone = ZoneInfo(self.schedule.timezone)
+        self.cycle = Cycle.objects.create(
+            team=self.team,
+            schedule_week=date(2026, 4, 6),
+            started_at=datetime(2026, 4, 6, 9, 0, tzinfo=self.zone),
+        )
+
+    def test_cycle_remains_open_before_configured_close_time(self):
+        before_close = datetime(2026, 4, 6, 16, 59, tzinfo=self.zone)
+
+        self.assertEqual(close_due_cycles(before_close), [])
+        self.cycle.refresh_from_db()
+        self.assertEqual(self.cycle.state, Cycle.State.OPEN)
+        self.assertIsNone(self.cycle.closed_at)
+
+    def test_due_close_works_without_retrospective_and_retry_preserves_timestamp(self):
+        due_time = datetime(2026, 4, 6, 17, 0, tzinfo=self.zone)
+
+        closed = close_due_cycles(due_time)
+        self.cycle.refresh_from_db()
+        original_timestamp = self.cycle.closed_at
+        retried = close_due_cycles(due_time + timedelta(minutes=5))
+
+        self.assertEqual(closed, [self.cycle.pk])
+        self.assertEqual(retried, [])
+        self.assertEqual(self.cycle.state, Cycle.State.CLOSED)
+        self.assertIsNone(self.cycle.retrospective_opened_at)
+        self.assertEqual(original_timestamp, due_time)
+        self.cycle.refresh_from_db()
+        self.assertEqual(self.cycle.closed_at, original_timestamp)
+
+    def test_delayed_close_archives_feedback_and_rejects_all_changes(self):
+        entry = Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.member,
+            start_text="Read-only after scheduled close",
+        )
+        close_due_cycles(datetime(2026, 4, 7, 10, 0, tzinfo=self.zone))
+
+        member_client = Client()
+        member_client.force_login(self.member)
+        response = member_client.post(
+            reverse("feedback_submission"),
+            {"start_text": "Late submission", "stop_text": "", "continue_text": ""},
+        )
+
+        self.assertContains(response, "There is no active cycle accepting feedback.")
+        self.assertEqual(member_client.get(reverse("feedback_edit", args=[entry.pk])).status_code, 404)
+        self.assertEqual(member_client.post(reverse("feedback_delete", args=[entry.pk])).status_code, 404)
+        self.cycle.refresh_from_db()
+        entry.refresh_from_db()
+        self.assertEqual(self.cycle.state, Cycle.State.CLOSED)
+        self.assertEqual(entry.start_text, "Read-only after scheduled close")
+        self.assertEqual(Feedback.objects.count(), 1)
+        admin_client = Client()
+        admin_client.force_login(self.admin)
+        history = admin_client.get(reverse("cycle_history"))
+        self.assertContains(
+            history, reverse("historical_board", args=[self.cycle.pk])
+        )
