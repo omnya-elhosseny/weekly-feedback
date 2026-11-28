@@ -27,6 +27,7 @@ Edit `.env` for local use. Keep real credentials out of Git. Process environment
 | `DB_PASSWORD` | Local placeholder | PostgreSQL password. Replace it before starting the local database. |
 | `DB_HOST` | `localhost` | Database host as seen by Django. |
 | `DB_PORT` | `5433` | Host port mapped to PostgreSQL's container port `5432`. |
+| `CELERY_BROKER_URL` | `redis://localhost:6379/0` | Redis broker URL shared by the web, worker, and scheduler processes. Keep any broker credentials in protected environment configuration. |
 
 ## Run locally with PostgreSQL
 
@@ -86,3 +87,21 @@ Collected files are written to `STATIC_ROOT` (`staticfiles/`). Configure the pro
 - [ ] Complete initial team and administrator setup if this is a new installation.
 
 The MVP runs without a background worker or scheduler. Recurring cycles and worker deployment belong to the post-MVP backlog.
+
+## Post-MVP worker and scheduler
+
+The optional Redis broker can be started with Docker Compose:
+
+```sh
+docker compose up -d redis
+```
+
+Set the same `CELERY_BROKER_URL` in each process environment. For local development, run the processes in separate terminals:
+
+```sh
+python3 manage.py runserver
+celery -A config worker --loglevel=INFO
+celery -A config beat --loglevel=INFO
+```
+
+In deployment, run the Django WSGI web process, Celery worker, and Celery Beat as separate process roles. Each role needs the same application release, database settings, Django secret, and broker configuration. The worker can be restarted independently of the web process; the broker must be available for queued work. Beat sends due periodic work to the broker, while the worker executes it. Keep these services stopped or unconfigured where automated recurring cycle behavior is not enabled. Use an authenticated, network-restricted broker in production.
