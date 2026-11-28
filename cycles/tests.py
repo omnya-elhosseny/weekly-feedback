@@ -16,7 +16,11 @@ from cycles.services import (
     open_retrospective,
     start_cycle,
 )
-from cycles.scheduler import _resolve_local_time, start_due_cycles
+from cycles.scheduler import (
+    _resolve_local_time,
+    open_due_retrospectives,
+    start_due_cycles,
+)
 from feedback.models import Feedback
 from teams.models import Membership, Team, TeamSchedule
 
@@ -443,3 +447,73 @@ class ScheduledCycleTests(TestCase):
 
         self.assertEqual(nonexistent, datetime(2026, 3, 8, 3, 30, tzinfo=new_york))
         self.assertEqual(ambiguous.fold, 0)
+
+
+class ScheduledRetrospectiveTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.admin, role=Membership.Role.ADMIN
+        )
+        self.schedule = TeamSchedule.objects.create(
+            team=self.team,
+            cycle_start_time=time(9, 0),
+            retrospective_open_time=time(15, 0),
+            cycle_close_time=time(17, 0),
+            timezone="Africa/Cairo",
+        )
+        self.zone = ZoneInfo(self.schedule.timezone)
+        self.week_start = date(2026, 4, 6)
+        self.cycle = Cycle.objects.create(
+            team=self.team,
+            schedule_week=self.week_start,
+            started_at=datetime(2026, 4, 6, 9, 0, tzinfo=self.zone),
+        )
+
+    def test_cycle_stays_open_before_configured_local_time(self):
+        before_open = datetime(2026, 4, 6, 14, 59, tzinfo=self.zone)
+
+        self.assertEqual(open_due_retrospectives(before_open), [])
+        self.cycle.refresh_from_db()
+        self.assertEqual(self.cycle.state, Cycle.State.OPEN)
+        self.assertIsNone(self.cycle.retrospective_opened_at)
+
+    def test_due_retrospective_opens_once_at_configured_local_time(self):
+        due_time = datetime(2026, 4, 6, 15, 0, tzinfo=self.zone)
+
+        opened = open_due_retrospectives(due_time)
+        self.cycle.refresh_from_db()
+        original_timestamp = self.cycle.retrospective_opened_at
+        retried = open_due_retrospectives(due_time + timedelta(minutes=5))
+
+        self.assertEqual(opened, [self.cycle.pk])
+        self.assertEqual(retried, [])
+        self.assertEqual(self.cycle.state, Cycle.State.RETROSPECTIVE)
+        self.assertEqual(original_timestamp, due_time)
+        self.cycle.refresh_from_db()
+        self.assertEqual(self.cycle.retrospective_opened_at, original_timestamp)
+
+    def test_delayed_run_opens_due_board_and_keeps_submit_before_view(self):
+        delayed_run = datetime(2026, 4, 7, 10, 0, tzinfo=self.zone)
+        opened = open_due_retrospectives(delayed_run)
+        self.assertEqual(opened, [self.cycle.pk])
+
+        client = Client()
+        client.force_login(self.admin)
+        response = client.get(reverse("retrospective_board", args=[self.cycle.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Submit your feedback to view the team’s retrospective board.")
+
+    def test_manually_created_cycle_is_not_changed_by_recurring_schedule(self):
+        close_cycle(self.admin, self.cycle.pk)
+        manual_cycle = Cycle.objects.create(team=self.team)
+        due_time = datetime(2026, 4, 6, 16, 0, tzinfo=self.zone)
+
+        self.assertEqual(open_due_retrospectives(due_time), [])
+        manual_cycle.refresh_from_db()
+        self.assertEqual(manual_cycle.state, Cycle.State.OPEN)

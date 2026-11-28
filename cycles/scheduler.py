@@ -69,3 +69,41 @@ def start_due_cycles(now=None):
         created_cycle_ids.append(cycle.pk)
 
     return created_cycle_ids
+
+
+def open_due_retrospectives(now=None):
+    """Open each generated cycle whose configured local retrospective time has passed."""
+    now = now or timezone.now()
+    if timezone.is_naive(now):
+        raise ValueError("now must be timezone-aware")
+
+    opened_cycle_ids = []
+    schedules = TeamSchedule.objects.select_related("team").order_by("team_id")
+    for schedule in schedules:
+        zone = ZoneInfo(schedule.timezone)
+        cycles = Cycle.objects.filter(
+            team=schedule.team,
+            schedule_week__isnull=False,
+            state=Cycle.State.OPEN,
+        ).order_by("schedule_week")
+        for cycle in cycles:
+            scheduled_at = _resolve_local_time(
+                cycle.schedule_week,
+                schedule.retrospective_open_time,
+                zone,
+            )
+            if now < scheduled_at:
+                continue
+
+            with transaction.atomic():
+                locked_cycle = Cycle.objects.select_for_update().get(pk=cycle.pk)
+                if locked_cycle.state != Cycle.State.OPEN:
+                    continue
+                locked_cycle.state = Cycle.State.RETROSPECTIVE
+                locked_cycle.retrospective_opened_at = scheduled_at
+                locked_cycle.save(
+                    update_fields=("state", "retrospective_opened_at")
+                )
+            opened_cycle_ids.append(cycle.pk)
+
+    return opened_cycle_ids

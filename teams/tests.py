@@ -461,6 +461,17 @@ class TeamScheduleSettingsTests(TestCase):
         self.assertEqual(bad_time.status_code, 200)
         self.assertFalse(TeamSchedule.objects.exists())
 
+        bad_order = self.client.post(
+            self.url,
+            {
+                **self.valid_schedule,
+                "retrospective_open_time": "08:00",
+            },
+        )
+        self.assertEqual(bad_order.status_code, 200)
+        self.assertContains(bad_order, "Retrospective opening must be after")
+        self.assertFalse(TeamSchedule.objects.exists())
+
     def test_only_designated_admin_can_view_or_change_schedule(self):
         member_client = Client()
         member_client.force_login(self.member)

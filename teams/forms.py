@@ -48,3 +48,20 @@ class TeamScheduleForm(forms.ModelForm):
         except (ValueError, ZoneInfoNotFoundError):
             raise forms.ValidationError("Enter a valid IANA timezone.")
         return timezone_name
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start_time = cleaned_data.get("cycle_start_time")
+        retrospective_time = cleaned_data.get("retrospective_open_time")
+        close_time = cleaned_data.get("cycle_close_time")
+        if start_time and retrospective_time and start_time >= retrospective_time:
+            self.add_error(
+                "retrospective_open_time",
+                "Retrospective opening must be after the cycle start time.",
+            )
+        if retrospective_time and close_time and retrospective_time >= close_time:
+            self.add_error(
+                "cycle_close_time",
+                "Cycle closure must be after the retrospective opening time.",
+            )
+        return cleaned_data

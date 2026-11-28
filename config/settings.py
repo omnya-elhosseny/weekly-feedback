@@ -90,6 +90,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "cycles.tasks.start_due_weekly_cycles",
         "schedule": 300.0,
     },
+    "open-due-retrospectives": {
+        "task": "cycles.tasks.open_due_retrospectives",
+        "schedule": 300.0,
+    },
 }
 
 AUTH_PASSWORD_VALIDATORS = [
