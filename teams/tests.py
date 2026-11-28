@@ -4,7 +4,7 @@ from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from teams.models import Membership, Team
+from teams.models import Membership, Team, TeamSchedule
 
 
 class TeamSetupTests(TestCase):
@@ -403,3 +403,71 @@ class MemberManagementTests(TestCase):
         self.assertFalse(
             get_user_model().objects.filter(username="blocked-member").exists()
         )
+
+
+class TeamScheduleSettingsTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.admin, role=Membership.Role.ADMIN
+        )
+        self.member = user_model.objects.create_user(
+            username="member", password="Member!Password734"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.member, role=Membership.Role.MEMBER
+        )
+        self.client.force_login(self.admin)
+        self.url = reverse("schedule_settings")
+        self.valid_schedule = {
+            "cycle_start_time": "09:00",
+            "retrospective_open_time": "15:30",
+            "cycle_close_time": "17:00",
+            "timezone": "Africa/Cairo",
+        }
+
+    def test_admin_can_save_and_view_weekly_local_times(self):
+        response = self.client.post(self.url, self.valid_schedule)
+
+        self.assertRedirects(response, self.url)
+        schedule = TeamSchedule.objects.get(team=self.team)
+        self.assertEqual(schedule.cycle_start_time.strftime("%H:%M"), "09:00")
+        self.assertEqual(schedule.retrospective_open_time.strftime("%H:%M"), "15:30")
+        self.assertEqual(schedule.cycle_close_time.strftime("%H:%M"), "17:00")
+        self.assertEqual(schedule.timezone, "Africa/Cairo")
+
+        page = self.client.get(self.url)
+        self.assertContains(page, "Africa/Cairo")
+        self.assertContains(page, 'value="09:00"')
+        self.assertContains(page, 'value="15:30"')
+
+    def test_invalid_timezone_and_clock_times_are_rejected(self):
+        bad_timezone = self.client.post(
+            self.url,
+            {**self.valid_schedule, "timezone": "Mars/Olympus_Mons"},
+        )
+        self.assertEqual(bad_timezone.status_code, 200)
+        self.assertContains(bad_timezone, "Enter a valid IANA timezone.")
+        self.assertFalse(TeamSchedule.objects.exists())
+
+        bad_time = self.client.post(
+            self.url,
+            {**self.valid_schedule, "cycle_start_time": "25:00"},
+        )
+        self.assertEqual(bad_time.status_code, 200)
+        self.assertFalse(TeamSchedule.objects.exists())
+
+    def test_only_designated_admin_can_view_or_change_schedule(self):
+        member_client = Client()
+        member_client.force_login(self.member)
+
+        self.assertEqual(member_client.get(self.url).status_code, 403)
+        self.assertEqual(member_client.post(self.url, self.valid_schedule).status_code, 403)
+        self.assertFalse(TeamSchedule.objects.exists())
+
+        anonymous_client = Client()
+        self.assertEqual(anonymous_client.get(self.url).status_code, 302)

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Weekly schedule{% endblock %}
+{% block page_title %}Weekly schedule{% endblock %}
+
+{% block content %}
+    <p>Set the weekly cycle times in the selected team timezone. These settings do not change the manually controlled MVP cycle lifecycle.</p>
+    <form method="post" action="{% url 'schedule_settings' %}" class="stacked-form">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {% for field in form %}
+            <div class="form-field">
+                {{ field.label_tag }}
+                {{ field }}
+                {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+                {{ field.errors }}
+            </div>
+        {% endfor %}
+        <button type="submit">Save schedule</button>
+    </form>
+{% endblock %}

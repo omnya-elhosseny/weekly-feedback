@@ -6,8 +6,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from teams.decorators import active_admin_required
-from teams.forms import InitialSetupForm, MemberCreationForm
-from teams.models import Membership, Team
+from teams.forms import InitialSetupForm, MemberCreationForm, TeamScheduleForm
+from teams.models import Membership, Team, TeamSchedule
 
 
 def setup(request):
@@ -106,4 +106,24 @@ def remove_member(request, membership_id):
         request,
         "teams/remove_member.html",
         {"membership": membership, "page_title": "Remove team member"},
+    )
+
+
+@active_admin_required
+@require_http_methods(["GET", "POST"])
+def schedule_settings(request):
+    team = request.team_membership.team
+    schedule = TeamSchedule.objects.filter(team=team).first()
+    form = TeamScheduleForm(request.POST or None, instance=schedule)
+    if request.method == "POST" and form.is_valid():
+        saved_schedule = form.save(commit=False)
+        saved_schedule.team = team
+        saved_schedule.save()
+        messages.success(request, "Weekly schedule settings saved.")
+        return redirect("schedule_settings")
+
+    return render(
+        request,
+        "teams/schedule_settings.html",
+        {"form": form, "page_title": "Weekly schedule"},
     )

@@ -21,6 +21,24 @@ class Team(models.Model):
         return self.name
 
 
+class TeamSchedule(models.Model):
+    """Optional weekly recurrence settings, interpreted in the team's timezone."""
+
+    team = models.OneToOneField(
+        Team,
+        on_delete=models.CASCADE,
+        related_name="schedule",
+    )
+    cycle_start_time = models.TimeField()
+    retrospective_open_time = models.TimeField()
+    cycle_close_time = models.TimeField()
+    timezone = models.CharField(max_length=64, default="UTC")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Weekly schedule for {self.team} ({self.timezone})"
+
+
 class Membership(models.Model):
     class Role(models.TextChoices):
         ADMIN = "admin", "Administrator"
