@@ -1,9 +1,10 @@
 from django.contrib import messages
 from django.http import Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from cycles.models import Cycle
+from feedback.models import Feedback
 from cycles.services import (
     ActiveCycleExists,
     InvalidCycleTransition,
@@ -52,5 +53,52 @@ def cycle_controls(request):
             "active_cycle": active_cycle,
             "cycle": display_cycle,
             "page_title": "Cycle controls",
+        },
+    )
+
+
+@active_admin_required
+def cycle_history(request):
+    cycles = Cycle.objects.filter(
+        team=request.team_membership.team,
+        state=Cycle.State.CLOSED,
+    ).order_by("-closed_at", "-started_at")
+    return render(
+        request,
+        "cycles/history.html",
+        {"cycles": cycles, "page_title": "Cycle history"},
+    )
+
+
+@active_admin_required
+def historical_board(request, cycle_id):
+    cycle = get_object_or_404(
+        Cycle,
+        pk=cycle_id,
+        team=request.team_membership.team,
+        state=Cycle.State.CLOSED,
+    )
+    entries = Feedback.objects.filter(cycle=cycle).select_related("author")
+    categories = []
+    for field, label in (
+        ("start_text", "Start"),
+        ("stop_text", "Stop"),
+        ("continue_text", "Continue"),
+    ):
+        category_entries = [
+            {"author": entry.author, "text": getattr(entry, field)}
+            for entry in entries
+            if getattr(entry, field).strip()
+        ]
+        if category_entries:
+            categories.append({"label": label, "entries": category_entries})
+
+    return render(
+        request,
+        "cycles/history_board.html",
+        {
+            "categories": categories,
+            "cycle": cycle,
+            "page_title": "Archived cycle feedback",
         },
     )

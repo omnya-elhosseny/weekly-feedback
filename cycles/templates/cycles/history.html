@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Cycle history{% endblock %}
+{% block page_title %}Cycle history{% endblock %}
+
+{% block content %}
+    {% if cycles %}
+        <ul>
+            {% for cycle in cycles %}
+                <li>
+                    <a href="{% url 'historical_board' cycle.id %}">
+                        Cycle started {{ cycle.started_at|date:"DATETIME_FORMAT" }}
+                    </a>
+                    <span>Closed {{ cycle.closed_at|date:"DATETIME_FORMAT" }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No archived cycles.</p>
+    {% endif %}
+{% endblock %}

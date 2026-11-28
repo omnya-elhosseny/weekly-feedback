@@ -15,6 +15,7 @@ from cycles.services import (
     open_retrospective,
     start_cycle,
 )
+from feedback.models import Feedback
 from teams.models import Membership, Team
 
 
@@ -281,3 +282,80 @@ class CycleControlTests(TestCase):
 
         cycle.refresh_from_db()
         self.assertEqual(cycle.state, Cycle.State.OPEN)
+
+
+class CycleHistoryTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.admin, role=Membership.Role.ADMIN
+        )
+        self.member = user_model.objects.create_user(
+            username="member", password="Member!Password734"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.member, role=Membership.Role.MEMBER
+        )
+        self.client.force_login(self.admin)
+
+    def closed_cycle_with_feedback(self):
+        cycle = start_cycle(self.admin)
+        entry = Feedback.objects.create(
+            cycle=cycle,
+            author=self.member,
+            start_text="Preserved archived feedback",
+            stop_text="Stop a noisy alert",
+            continue_text="",
+        )
+        close_cycle(self.admin, cycle.pk)
+        cycle.refresh_from_db()
+        return cycle, entry
+
+    def test_history_lists_closed_cycles_only_with_dates(self):
+        closed_cycle, _ = self.closed_cycle_with_feedback()
+        active_cycle = start_cycle(self.admin)
+
+        response = self.client.get(reverse("cycle_history"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, reverse("historical_board", args=[closed_cycle.pk]))
+        self.assertContains(response, closed_cycle.closed_at.strftime("%Y"))
+        self.assertNotContains(
+            response, reverse("historical_board", args=[active_cycle.pk])
+        )
+
+    def test_admin_can_view_archived_feedback_as_read_only(self):
+        cycle, entry = self.closed_cycle_with_feedback()
+
+        response = self.client.get(reverse("historical_board", args=[cycle.pk]))
+
+        self.assertContains(response, "Preserved archived feedback")
+        self.assertContains(response, "Stop a noisy alert")
+        self.assertContains(response, "member")
+        self.assertEqual(entry.start_text, "Preserved archived feedback")
+        self.assertNotContains(response, reverse("feedback_edit", args=[entry.pk]))
+        self.assertNotContains(response, reverse("feedback_delete", args=[entry.pk]))
+
+    def test_member_is_denied_history_and_historical_detail(self):
+        cycle, _ = self.closed_cycle_with_feedback()
+        self.client.force_login(self.member)
+
+        self.assertEqual(self.client.get(reverse("cycle_history")).status_code, 403)
+        detail = self.client.get(reverse("historical_board", args=[cycle.pk]))
+        self.assertEqual(detail.status_code, 403)
+        self.assertNotContains(detail, "Preserved archived feedback", status_code=403)
+
+    def test_history_detail_rejects_active_or_other_team_cycle(self):
+        active_cycle = start_cycle(self.admin)
+        self.assertEqual(
+            self.client.get(reverse("historical_board", args=[active_cycle.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("historical_board", args=[active_cycle.pk + 100])).status_code,
+            404,
+        )

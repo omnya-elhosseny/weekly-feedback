@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Archived cycle feedback{% endblock %}
+{% block page_title %}Archived cycle feedback{% endblock %}
+
+{% block content %}
+    <p>Started {{ cycle.started_at|date:"DATETIME_FORMAT" }}. Closed {{ cycle.closed_at|date:"DATETIME_FORMAT" }}.</p>
+    {% for category in categories %}
+        <section aria-labelledby="category-{{ forloop.counter }}">
+            <h2 id="category-{{ forloop.counter }}">{{ category.label }}</h2>
+            <ul>
+                {% for entry in category.entries %}
+                    <li>
+                        <p>{{ entry.text|linebreaksbr }}</p>
+                        <p class="feedback-author">{{ entry.author.get_username }}</p>
+                    </li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% empty %}
+        <p>No feedback was submitted for this cycle.</p>
+    {% endfor %}
+{% endblock %}
