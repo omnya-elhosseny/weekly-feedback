@@ -6,6 +6,9 @@
 {% block content %}
     <p class="intro">You are signed in to the team feedback workspace.</p>
     <p><a href="{% url 'feedback_submission' %}">Submit your feedback</a></p>
+    {% if retrospective_cycle %}
+        <p><a href="{% url 'retrospective_board' retrospective_cycle.id %}">View the retrospective board</a></p>
+    {% endif %}
     {% if is_team_admin %}
         <p><a href="{% url 'member_management' %}">Manage team members</a></p>
         <p><a href="{% url 'cycle_controls' %}">Manage feedback cycle</a></p>

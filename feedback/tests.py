@@ -345,3 +345,160 @@ class FeedbackEditAndDeleteTests(TestCase):
 
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.start_text, "Original start")
+
+
+class RetrospectiveBoardTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.admin,
+            role=Membership.Role.ADMIN,
+        )
+        self.member = user_model.objects.create_user(
+            username="member", password="Member!Password734"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.member,
+            role=Membership.Role.MEMBER,
+        )
+        self.other_member = user_model.objects.create_user(
+            username="other-member", password="Other!MemberPassword734"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.other_member,
+            role=Membership.Role.MEMBER,
+        )
+        self.cycle = start_cycle(self.admin)
+        self.client.force_login(self.member)
+
+    def board_url(self, cycle=None):
+        return reverse(
+            "retrospective_board",
+            args=[(cycle or self.cycle).pk],
+        )
+
+    def test_board_is_unavailable_before_admin_opens_retrospective(self):
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.other_member,
+            start_text="Hidden before opening",
+        )
+
+        response = self.client.get(self.board_url())
+
+        self.assertEqual(response.status_code, 404)
+        self.assertNotContains(response, "Hidden before opening", status_code=404)
+
+    def test_member_without_submission_gets_submit_path_but_no_board_data(self):
+        open_retrospective(self.admin, self.cycle.pk)
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.other_member,
+            start_text="Only visible after your own submission",
+        )
+
+        response = self.client.get(self.board_url())
+
+        self.assertContains(response, "Submit your feedback to view the team’s retrospective board.")
+        self.assertContains(response, reverse("feedback_submission"))
+        self.assertNotContains(response, "Only visible after your own submission")
+        self.assertNotContains(response, "other-member")
+
+    def test_member_with_submission_sees_categories_and_authors(self):
+        open_retrospective(self.admin, self.cycle.pk)
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.member,
+            start_text="Member start",
+            stop_text="",
+            continue_text="Member continue",
+        )
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.other_member,
+            start_text="Other member start",
+            stop_text="Other member stop",
+            continue_text="",
+        )
+
+        response = self.client.get(self.board_url())
+
+        self.assertContains(response, "Start")
+        self.assertContains(response, "Stop")
+        self.assertContains(response, "Continue")
+        self.assertContains(response, "Member start")
+        self.assertContains(response, "Other member start")
+        self.assertContains(response, "Other member stop")
+        self.assertContains(response, "member")
+        self.assertContains(response, "other-member")
+        self.assertNotContains(response, "Submit your feedback to view")
+
+    def test_empty_categories_are_not_rendered_as_sections(self):
+        open_retrospective(self.admin, self.cycle.pk)
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.member,
+            start_text="A start item",
+            stop_text="",
+            continue_text="",
+        )
+
+        response = self.client.get(self.board_url())
+
+        self.assertContains(response, "Start")
+        self.assertNotContains(response, "Stop")
+        self.assertNotContains(response, "Continue")
+
+    def test_administrator_must_submit_before_viewing_others_feedback(self):
+        open_retrospective(self.admin, self.cycle.pk)
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.member,
+            start_text="Member-only until admin submits",
+        )
+        admin_client = Client()
+        admin_client.force_login(self.admin)
+
+        blocked = admin_client.get(self.board_url())
+        self.assertContains(blocked, "Submit your feedback to view the team’s retrospective board.")
+        self.assertNotContains(blocked, "Member-only until admin submits")
+
+        Feedback.objects.create(
+            cycle=self.cycle,
+            author=self.admin,
+            stop_text="Admin submission",
+        )
+        allowed = admin_client.get(self.board_url())
+        self.assertContains(allowed, "Member-only until admin submits")
+        self.assertContains(allowed, "Admin submission")
+
+    def test_member_cannot_access_closed_or_another_cycle_board(self):
+        close_cycle(self.admin, self.cycle.pk)
+        closed_cycle_url = self.board_url()
+        next_cycle = start_cycle(self.admin)
+
+        self.assertEqual(self.client.get(closed_cycle_url).status_code, 404)
+        self.assertEqual(self.client.get(self.board_url(next_cycle)).status_code, 404)
+        self.assertEqual(
+            self.client.get(reverse("retrospective_board", args=[9999])).status_code,
+            404,
+        )
+
+    def test_anonymous_and_nonmembers_cannot_access_board(self):
+        open_retrospective(self.admin, self.cycle.pk)
+        anonymous = Client()
+        self.assertEqual(anonymous.get(self.board_url()).status_code, 302)
+
+        outsider = get_user_model().objects.create_user(
+            username="outsider", password="Outsider!Password734"
+        )
+        outsider_client = Client()
+        outsider_client.force_login(outsider)
+        self.assertEqual(outsider_client.get(self.board_url()).status_code, 403)

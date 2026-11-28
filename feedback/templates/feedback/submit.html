@@ -12,6 +12,9 @@
             <a href="{% url 'feedback_edit' entry.id %}">Edit your feedback</a>
             <a href="{% url 'feedback_delete' entry.id %}">Delete your feedback</a>
         </p>
+        {% if show_board_link %}
+            <p><a href="{% url 'retrospective_board' cycle.id %}">View the retrospective board</a></p>
+        {% endif %}
         {% if entry.start_text %}<section><h2>Start</h2><p>{{ entry.start_text|linebreaksbr }}</p></section>{% endif %}
         {% if entry.stop_text %}<section><h2>Stop</h2><p>{{ entry.stop_text|linebreaksbr }}</p></section>{% endif %}
         {% if entry.continue_text %}<section><h2>Continue</h2><p>{{ entry.continue_text|linebreaksbr }}</p></section>{% endif %}

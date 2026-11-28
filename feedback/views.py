@@ -47,6 +47,7 @@ def submit(request):
                 "page_title": "Your feedback",
                 "cycle": cycle,
                 "entry": existing_entry,
+                "show_board_link": cycle.state == Cycle.State.RETROSPECTIVE,
             },
         )
 
@@ -71,6 +72,47 @@ def submit(request):
         request,
         "feedback/submit.html",
         {"page_title": "Your feedback", "cycle": cycle, "form": form},
+    )
+
+
+@active_team_member_required
+def board(request, cycle_id):
+    cycle = get_object_or_404(
+        Cycle,
+        pk=cycle_id,
+        team=request.team_membership.team,
+        state=Cycle.State.RETROSPECTIVE,
+    )
+    has_submitted = Feedback.objects.filter(
+        cycle=cycle,
+        author=request.user,
+    ).exists()
+
+    categories = []
+    if has_submitted:
+        entries = Feedback.objects.filter(cycle=cycle).select_related("author")
+        for field, label in (
+            ("start_text", "Start"),
+            ("stop_text", "Stop"),
+            ("continue_text", "Continue"),
+        ):
+            category_entries = [
+                {"author": entry.author, "text": getattr(entry, field)}
+                for entry in entries
+                if getattr(entry, field).strip()
+            ]
+            if category_entries:
+                categories.append({"label": label, "entries": category_entries})
+
+    return render(
+        request,
+        "feedback/board.html",
+        {
+            "categories": categories,
+            "cycle": cycle,
+            "has_submitted": has_submitted,
+            "page_title": "Retrospective board",
+        },
     )
 
 

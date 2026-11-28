@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Retrospective board{% endblock %}
+{% block page_title %}Retrospective board{% endblock %}
+
+{% block content %}
+    {% if not has_submitted %}
+        <p>Submit your feedback to view the team’s retrospective board.</p>
+        <p><a href="{% url 'feedback_submission' %}">Submit your feedback</a></p>
+    {% else %}
+        {% for category in categories %}
+            <section aria-labelledby="category-{{ forloop.counter }}">
+                <h2 id="category-{{ forloop.counter }}">{{ category.label }}</h2>
+                <ul>
+                    {% for entry in category.entries %}
+                        <li>
+                            <p>{{ entry.text|linebreaksbr }}</p>
+                            <p class="feedback-author">{{ entry.author.get_username }}</p>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </section>
+        {% endfor %}
+    {% endif %}
+{% endblock %}

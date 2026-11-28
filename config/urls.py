@@ -4,7 +4,7 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 
 from cycles.views import cycle_controls
-from feedback.views import edit, remove, submit
+from feedback.views import board, edit, remove, submit
 from health.views import health_check
 from pages.views import dashboard, home
 from teams.views import member_management, remove_member, setup
@@ -16,6 +16,7 @@ urlpatterns = [
     path("dashboard/", dashboard, name="dashboard"),
     path("team/cycle/", cycle_controls, name="cycle_controls"),
     path("feedback/submit/", submit, name="feedback_submission"),
+    path("cycles/<int:cycle_id>/board/", board, name="retrospective_board"),
     path("feedback/<int:feedback_id>/edit/", edit, name="feedback_edit"),
     path("feedback/<int:feedback_id>/delete/", remove, name="feedback_delete"),
     path("setup/", setup, name="setup"),
