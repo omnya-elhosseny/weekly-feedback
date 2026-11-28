@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "health",
     "pages",
     "teams",
+    "cycles",
 ]
 
 MIDDLEWARE = [
