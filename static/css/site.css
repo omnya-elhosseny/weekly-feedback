@@ -132,6 +132,24 @@ a:focus-visible {
     cursor: pointer;
 }
 
+.action-form button {
+    min-height: 2.75rem;
+    padding: 0.55rem 1rem;
+    color: #fff;
+    background: #174ea6;
+    border: 1px solid #174ea6;
+    border-radius: 0.35rem;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cycle-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
 .auth-form button:focus-visible,
 .nav-button:focus-visible {
     outline: 3px solid #e5a500;

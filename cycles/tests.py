@@ -1,13 +1,20 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import Client, TestCase
+from django.urls import reverse
 from datetime import timedelta
 
 from django.utils import timezone
 
 from cycles.models import Cycle
-from cycles.services import ActiveCycleExists, start_cycle
+from cycles.services import (
+    ActiveCycleExists,
+    InvalidCycleTransition,
+    close_cycle,
+    open_retrospective,
+    start_cycle,
+)
 from teams.models import Membership, Team
 
 
@@ -97,3 +104,180 @@ class CycleStartTests(TestCase):
 
         self.assertEqual(new_cycle.state, Cycle.State.OPEN)
         self.assertEqual(Cycle.objects.count(), 2)
+
+
+class CycleControlTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.admin,
+            role=Membership.Role.ADMIN,
+        )
+        self.member = user_model.objects.create_user(
+            username="member", password="Member!Password734"
+        )
+        Membership.objects.create(
+            team=self.team,
+            user=self.member,
+            role=Membership.Role.MEMBER,
+        )
+        self.client.force_login(self.admin)
+
+    def post_action(self, action, cycle=None):
+        data = {"action": action}
+        if cycle is not None:
+            data["cycle_id"] = cycle.pk
+        return self.client.post(reverse("cycle_controls"), data)
+
+    def test_admin_page_shows_start_when_no_cycle_exists(self):
+        response = self.client.get(reverse("cycle_controls"))
+
+        self.assertContains(response, "No cycle has been started.")
+        self.assertContains(response, "Start cycle")
+        self.assertNotContains(response, "Open retrospective")
+        self.assertNotContains(response, "Close cycle")
+
+    def test_admin_starts_cycle_and_sees_only_valid_next_actions(self):
+        response = self.post_action("start")
+
+        self.assertRedirects(response, reverse("cycle_controls"))
+        cycle = Cycle.objects.get()
+        self.assertEqual(cycle.state, Cycle.State.OPEN)
+        self.assertIsNotNone(cycle.started_at)
+
+        page = self.client.get(reverse("cycle_controls"))
+        self.assertContains(page, "Status: <strong>Open</strong>", html=True)
+        self.assertContains(page, "Open retrospective")
+        self.assertContains(page, "Close cycle")
+        self.assertNotContains(page, "Start cycle")
+
+    def test_admin_opens_retrospective_and_repeated_open_preserves_timestamp(self):
+        cycle = start_cycle(self.admin)
+
+        self.post_action("open_retrospective", cycle)
+        cycle.refresh_from_db()
+        original_timestamp = cycle.retrospective_opened_at
+        self.assertEqual(cycle.state, Cycle.State.RETROSPECTIVE)
+        self.assertIsNotNone(original_timestamp)
+
+        repeated = self.post_action("open_retrospective", cycle)
+        self.assertRedirects(repeated, reverse("cycle_controls"))
+        cycle.refresh_from_db()
+        self.assertEqual(cycle.state, Cycle.State.RETROSPECTIVE)
+        self.assertEqual(cycle.retrospective_opened_at, original_timestamp)
+
+        page = self.client.get(reverse("cycle_controls"))
+        self.assertContains(page, "Status: <strong>Retrospective</strong>", html=True)
+        self.assertNotContains(page, "Open retrospective")
+        self.assertContains(page, "Close cycle")
+
+    def test_admin_can_close_before_or_after_retrospective(self):
+        never_opened = start_cycle(self.admin)
+        self.post_action("close", never_opened)
+        never_opened.refresh_from_db()
+        self.assertEqual(never_opened.state, Cycle.State.CLOSED)
+        self.assertIsNone(never_opened.retrospective_opened_at)
+        self.assertIsNotNone(never_opened.closed_at)
+
+        next_cycle = start_cycle(self.admin)
+        self.post_action("open_retrospective", next_cycle)
+        self.post_action("close", next_cycle)
+        next_cycle.refresh_from_db()
+        self.assertEqual(next_cycle.state, Cycle.State.CLOSED)
+        self.assertLessEqual(
+            next_cycle.retrospective_opened_at,
+            next_cycle.closed_at,
+        )
+
+    def test_repeated_close_does_not_change_closed_timestamp(self):
+        cycle = start_cycle(self.admin)
+        self.post_action("close", cycle)
+        cycle.refresh_from_db()
+        original_timestamp = cycle.closed_at
+
+        self.post_action("close", cycle)
+        cycle.refresh_from_db()
+
+        self.assertEqual(cycle.state, Cycle.State.CLOSED)
+        self.assertEqual(cycle.closed_at, original_timestamp)
+
+    def test_closed_state_shows_start_but_no_transition_actions(self):
+        cycle = start_cycle(self.admin)
+        close_cycle(self.admin, cycle.pk)
+
+        response = self.client.get(reverse("cycle_controls"))
+
+        self.assertContains(response, "Status: <strong>Closed</strong>", html=True)
+        self.assertContains(response, "Start cycle")
+        self.assertNotContains(response, "Open retrospective")
+        self.assertNotContains(response, "Close cycle")
+
+    def test_invalid_cycle_id_returns_not_found_without_changing_cycle(self):
+        cycle = start_cycle(self.admin)
+
+        response = self.post_action("close", Cycle(pk=cycle.pk + 100))
+
+        self.assertEqual(response.status_code, 404)
+        cycle.refresh_from_db()
+        self.assertEqual(cycle.state, Cycle.State.OPEN)
+        self.assertIsNone(cycle.closed_at)
+
+    def test_invalid_action_does_not_start_a_cycle(self):
+        response = self.post_action("delete")
+
+        self.assertRedirects(response, reverse("cycle_controls"))
+        self.assertEqual(Cycle.objects.count(), 0)
+
+    def test_member_cannot_view_or_invoke_cycle_controls(self):
+        cycle = start_cycle(self.admin)
+        member_client = Client()
+        member_client.force_login(self.member)
+
+        self.assertEqual(member_client.get(reverse("cycle_controls")).status_code, 403)
+        self.assertEqual(
+            member_client.post(
+                reverse("cycle_controls"),
+                {"action": "close", "cycle_id": cycle.pk},
+            ).status_code,
+            403,
+        )
+        cycle.refresh_from_db()
+        self.assertEqual(cycle.state, Cycle.State.OPEN)
+
+    def test_anonymous_user_cannot_invoke_cycle_controls(self):
+        anonymous_client = Client()
+
+        response = anonymous_client.post(
+            reverse("cycle_controls"), {"action": "start"}
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Cycle.objects.count(), 0)
+
+    def test_cycle_actions_require_csrf(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.admin)
+        csrf_client.get(reverse("cycle_controls"))
+
+        response = csrf_client.post(
+            reverse("cycle_controls"), {"action": "start"}
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Cycle.objects.count(), 0)
+
+    def test_service_rejects_member_transition(self):
+        cycle = start_cycle(self.admin)
+
+        with self.assertRaises(PermissionDenied):
+            open_retrospective(self.member, cycle.pk)
+        with self.assertRaises(PermissionDenied):
+            close_cycle(self.member, cycle.pk)
+
+        cycle.refresh_from_db()
+        self.assertEqual(cycle.state, Cycle.State.OPEN)

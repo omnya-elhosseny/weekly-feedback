@@ -3,6 +3,7 @@
 from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 
+from cycles.views import cycle_controls
 from health.views import health_check
 from pages.views import dashboard, home
 from teams.views import member_management, remove_member, setup
@@ -12,6 +13,7 @@ urlpatterns = [
     path("login/", LoginView.as_view(template_name="registration/login.html"), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("dashboard/", dashboard, name="dashboard"),
+    path("team/cycle/", cycle_controls, name="cycle_controls"),
     path("setup/", setup, name="setup"),
     path("team/members/", member_management, name="member_management"),
     path(

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}Cycle controls{% endblock %}
+{% block page_title %}Cycle controls{% endblock %}
+
+{% block content %}
+    {% if cycle %}
+        <section aria-labelledby="cycle-status-heading">
+            <h2 id="cycle-status-heading">
+                {% if active_cycle %}Current cycle{% else %}Most recent cycle{% endif %}
+            </h2>
+            <p>Status: <strong>{{ cycle.get_state_display }}</strong></p>
+            <p>Started {{ cycle.started_at|date:"DATETIME_FORMAT" }}</p>
+            {% if cycle.retrospective_opened_at %}
+                <p>Retrospective opened {{ cycle.retrospective_opened_at|date:"DATETIME_FORMAT" }}</p>
+            {% endif %}
+            {% if cycle.closed_at %}
+                <p>Closed {{ cycle.closed_at|date:"DATETIME_FORMAT" }}</p>
+            {% endif %}
+        </section>
+    {% else %}
+        <p>No cycle has been started.</p>
+    {% endif %}
+
+    {% if not active_cycle %}
+        <form method="post" action="{% url 'cycle_controls' %}" class="action-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="start">
+            <button type="submit">Start cycle</button>
+        </form>
+    {% elif active_cycle.state == "open" %}
+        <div class="cycle-actions">
+            <form method="post" action="{% url 'cycle_controls' %}" class="action-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="open_retrospective">
+                <input type="hidden" name="cycle_id" value="{{ active_cycle.id }}">
+                <button type="submit">Open retrospective</button>
+            </form>
+            <form method="post" action="{% url 'cycle_controls' %}" class="action-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="close">
+                <input type="hidden" name="cycle_id" value="{{ active_cycle.id }}">
+                <button type="submit">Close cycle</button>
+            </form>
+        </div>
+    {% elif active_cycle.state == "retrospective" %}
+        <form method="post" action="{% url 'cycle_controls' %}" class="action-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="close">
+            <input type="hidden" name="cycle_id" value="{{ active_cycle.id }}">
+            <button type="submit">Close cycle</button>
+        </form>
+    {% endif %}
+{% endblock %}
