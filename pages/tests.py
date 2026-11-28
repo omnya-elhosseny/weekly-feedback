@@ -3,6 +3,8 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from teams.models import Membership, Team
+
 
 class HomePageLayoutTests(TestCase):
     def test_home_page_uses_the_shared_layout(self):
@@ -36,8 +38,14 @@ class HomePageLayoutTests(TestCase):
 
 class AuthenticationViewTests(TestCase):
     def setUp(self):
+        team = Team.objects.create(name="Platform")
         self.user = get_user_model().objects.create_user(
             username="member", password="correct-test-password"
+        )
+        Membership.objects.create(
+            team=team,
+            user=self.user,
+            role=Membership.Role.MEMBER,
         )
 
     def test_valid_credentials_open_the_authenticated_workspace(self):

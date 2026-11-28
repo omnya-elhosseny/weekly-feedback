@@ -1,6 +1,6 @@
-from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 
+from teams.decorators import active_team_member_required
 from teams.models import Membership, Team
 
 
@@ -12,17 +12,9 @@ def home(request):
     )
 
 
-@login_required
+@active_team_member_required
 def dashboard(request):
-    is_team_admin = False
-    try:
-        membership = request.user.team_membership
-    except Membership.DoesNotExist:
-        membership = None
-    if membership is not None:
-        is_team_admin = (
-            membership.is_active and membership.role == Membership.Role.ADMIN
-        )
+    is_team_admin = request.team_membership.role == Membership.Role.ADMIN
     return render(
         request,
         "pages/dashboard.html",

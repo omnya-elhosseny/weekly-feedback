@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Your feedback{% endblock %}
+{% block page_title %}Your feedback{% endblock %}
+
+{% block content %}
+    {% if not cycle %}
+        <p>There is no active cycle accepting feedback.</p>
+    {% elif entry %}
+        <p>Your feedback has been submitted for this cycle.</p>
+        {% if entry.start_text %}<section><h2>Start</h2><p>{{ entry.start_text|linebreaksbr }}</p></section>{% endif %}
+        {% if entry.stop_text %}<section><h2>Stop</h2><p>{{ entry.stop_text|linebreaksbr }}</p></section>{% endif %}
+        {% if entry.continue_text %}<section><h2>Continue</h2><p>{{ entry.continue_text|linebreaksbr }}</p></section>{% endif %}
+    {% else %}
+        <p>Share what the team should start, stop, and continue.</p>
+        <form method="post" action="{% url 'feedback_submission' %}" class="auth-form">
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+            {% for field in form %}
+                <div class="form-field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {{ field.errors }}
+                </div>
+            {% endfor %}
+            <button type="submit">Submit feedback</button>
+        </form>
+    {% endif %}
+{% endblock %}
