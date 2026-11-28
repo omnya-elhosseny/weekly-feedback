@@ -24,6 +24,7 @@ class Cycle(models.Model):
     started_at = models.DateTimeField(default=timezone.now)
     retrospective_opened_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    schedule_week = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["-started_at"]
@@ -71,6 +72,11 @@ class Cycle(models.Model):
                 fields=["team"],
                 condition=Q(state__in=["open", "retrospective"]),
                 name="one_active_cycle_per_team",
+            ),
+            models.UniqueConstraint(
+                fields=["team", "schedule_week"],
+                condition=Q(schedule_week__isnull=False),
+                name="one_scheduled_cycle_per_team_week",
             ),
         ]
 

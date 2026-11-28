@@ -3,7 +3,8 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
@@ -15,8 +16,9 @@ from cycles.services import (
     open_retrospective,
     start_cycle,
 )
+from cycles.scheduler import _resolve_local_time, start_due_cycles
 from feedback.models import Feedback
-from teams.models import Membership, Team
+from teams.models import Membership, Team, TeamSchedule
 
 
 class CycleStartTests(TestCase):
@@ -359,3 +361,85 @@ class CycleHistoryTests(TestCase):
             self.client.get(reverse("historical_board", args=[active_cycle.pk + 100])).status_code,
             404,
         )
+
+
+class ScheduledCycleTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin", password="Admin!StrongerPassword47"
+        )
+        Membership.objects.create(
+            team=self.team, user=self.admin, role=Membership.Role.ADMIN
+        )
+        self.schedule = TeamSchedule.objects.create(
+            team=self.team,
+            cycle_start_time=time(9, 0),
+            retrospective_open_time=time(15, 0),
+            cycle_close_time=time(17, 0),
+            timezone="Africa/Cairo",
+        )
+        self.week_start = date(2026, 4, 6)
+        self.zone = ZoneInfo(self.schedule.timezone)
+
+    def test_cycle_is_not_created_before_the_local_weekly_start(self):
+        before_start = datetime(2026, 4, 6, 8, 59, tzinfo=self.zone)
+
+        created = start_due_cycles(before_start)
+
+        self.assertEqual(created, [])
+        self.assertFalse(Cycle.objects.exists())
+
+    def test_due_week_creates_one_cycle_at_scheduled_local_time(self):
+        due_time = datetime(2026, 4, 6, 9, 0, tzinfo=self.zone)
+
+        created = start_due_cycles(due_time)
+        retried = start_due_cycles(due_time + timedelta(minutes=5))
+
+        self.assertEqual(len(created), 1)
+        self.assertEqual(retried, [])
+        cycle = Cycle.objects.get()
+        self.assertEqual(cycle.state, Cycle.State.OPEN)
+        self.assertEqual(cycle.schedule_week, self.week_start)
+        self.assertEqual(cycle.started_at, due_time)
+
+    def test_delayed_run_catches_up_due_week_without_creating_a_future_week(self):
+        delayed_run = datetime(2026, 4, 7, 12, 0, tzinfo=self.zone)
+
+        created = start_due_cycles(delayed_run)
+
+        self.assertEqual(len(created), 1)
+        cycle = Cycle.objects.get()
+        self.assertEqual(cycle.schedule_week, self.week_start)
+        self.assertEqual(cycle.started_at, datetime(2026, 4, 6, 9, 0, tzinfo=self.zone))
+
+    def test_scheduled_run_does_not_create_a_second_active_cycle(self):
+        manual_cycle = start_cycle(self.admin)
+        due_time = datetime(2026, 4, 6, 10, 0, tzinfo=self.zone)
+
+        self.assertEqual(start_due_cycles(due_time), [])
+        self.assertEqual(Cycle.objects.count(), 1)
+        manual_cycle.refresh_from_db()
+        self.assertEqual(manual_cycle.state, Cycle.State.OPEN)
+
+    def test_generated_cycle_uses_existing_retrospective_and_close_transitions(self):
+        due_time = datetime(2026, 4, 6, 9, 0, tzinfo=self.zone)
+        cycle_id = start_due_cycles(due_time)[0]
+
+        cycle = open_retrospective(self.admin, cycle_id)
+        self.assertEqual(cycle.state, Cycle.State.RETROSPECTIVE)
+        cycle = close_cycle(self.admin, cycle_id)
+        self.assertEqual(cycle.state, Cycle.State.CLOSED)
+
+    def test_dst_gap_moves_forward_and_ambiguous_time_uses_first_occurrence(self):
+        new_york = ZoneInfo("America/New_York")
+        nonexistent = _resolve_local_time(
+            date(2026, 3, 8), time(2, 30), new_york
+        )
+        ambiguous = _resolve_local_time(
+            date(2026, 11, 1), time(1, 30), new_york
+        )
+
+        self.assertEqual(nonexistent, datetime(2026, 3, 8, 3, 30, tzinfo=new_york))
+        self.assertEqual(ambiguous.fold, 0)
