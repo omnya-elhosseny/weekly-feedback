@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Email invitations{% endblock %}
+{% block page_title %}Email invitations{% endblock %}
+
+{% block content %}
+    <p>Send an onboarding link that expires after {{ invitation_expiry_hours }} hours. Only the invitee can use the single-use link to create a member account.</p>
+    <form method="post" action="{% url 'invitation_management' %}" class="stacked-form">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {% for field in form %}
+            <div class="form-field">
+                {{ field.label_tag }}
+                {{ field }}
+                {{ field.errors }}
+            </div>
+        {% endfor %}
+        <button type="submit">Send invitation</button>
+    </form>
+
+    {% if invitations %}
+        <h2>Pending invitations</h2>
+        <ul>
+            {% for invitation in invitations %}
+                <li>{{ invitation.email }} — expires {{ invitation.expires_at|date:"DATETIME_FORMAT" }}</li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+{% endblock %}

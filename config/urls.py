@@ -7,7 +7,14 @@ from cycles.views import cycle_controls, cycle_history, historical_board
 from feedback.views import board, edit, remove, submit
 from health.views import health_check
 from pages.views import dashboard, home
-from teams.views import member_management, remove_member, schedule_settings, setup
+from teams.views import (
+    accept_invitation,
+    invitation_management,
+    member_management,
+    remove_member,
+    schedule_settings,
+    setup,
+)
 
 urlpatterns = [
     path("", home, name="home"),
@@ -23,7 +30,13 @@ urlpatterns = [
     path("feedback/<int:feedback_id>/delete/", remove, name="feedback_delete"),
     path("setup/", setup, name="setup"),
     path("team/members/", member_management, name="member_management"),
+    path("team/invitations/", invitation_management, name="invitation_management"),
     path("team/schedule/", schedule_settings, name="schedule_settings"),
+    path(
+        "invitations/<str:token>/accept/",
+        accept_invitation,
+        name="invitation_accept",
+    ),
     path(
         "team/members/<int:membership_id>/remove/",
         remove_member,

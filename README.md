@@ -28,6 +28,12 @@ Edit `.env` for local use. Keep real credentials out of Git. Process environment
 | `DB_HOST` | `localhost` | Database host as seen by Django. |
 | `DB_PORT` | `5433` | Host port mapped to PostgreSQL's container port `5432`. |
 | `CELERY_BROKER_URL` | `redis://localhost:6379/0` | Redis broker URL shared by the web, worker, and scheduler processes. Keep any broker credentials in protected environment configuration. |
+| `EMAIL_BACKEND` | Django console backend | Use `django.core.mail.backends.smtp.EmailBackend` for email delivery. |
+| `EMAIL_HOST`, `EMAIL_PORT` | `localhost`, `25` | SMTP server host and port. |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Empty | SMTP credentials; keep them in protected environment settings. |
+| `EMAIL_USE_TLS` | `false` | Set to `true` when required by the SMTP provider. |
+| `DEFAULT_FROM_EMAIL` | `webmaster@localhost` | Sender address for onboarding invitations. |
+| `TEAM_INVITATION_TTL_SECONDS` | `259200` | Invitation token lifetime in seconds (72 hours). |
 
 ## Run locally with PostgreSQL
 

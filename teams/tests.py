@@ -1,10 +1,15 @@
+import hashlib
+import re
+from datetime import timedelta
+
 from django.contrib.auth import authenticate, get_user_model
 from django.core import mail
 from django.db import IntegrityError, transaction
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from teams.models import Membership, Team, TeamSchedule
+from teams.models import Invitation, Membership, Team, TeamSchedule
 
 
 class TeamSetupTests(TestCase):
@@ -482,3 +487,153 @@ class TeamScheduleSettingsTests(TestCase):
 
         anonymous_client = Client()
         self.assertEqual(anonymous_client.get(self.url).status_code, 302)
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    DEFAULT_FROM_EMAIL="weekly-feedback@example.test",
+    TEAM_INVITATION_TTL_SECONDS=7200,
+)
+class InvitationFlowTests(TestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Platform")
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(
+            username="admin",
+            email="admin@example.test",
+            password="Admin!StrongerPassword47",
+        )
+        Membership.objects.create(
+            team=self.team, user=self.admin, role=Membership.Role.ADMIN
+        )
+        self.member = user_model.objects.create_user(
+            username="member",
+            email="member@example.test",
+            password="Member!Password734",
+        )
+        self.member_membership = Membership.objects.create(
+            team=self.team, user=self.member, role=Membership.Role.MEMBER
+        )
+        self.client.force_login(self.admin)
+        self.url = reverse("invitation_management")
+        mail.outbox.clear()
+
+    def create_invitation(self, email="invitee@example.test"):
+        response = self.client.post(self.url, {"email": email})
+        self.assertRedirects(response, self.url)
+        self.assertEqual(len(mail.outbox), 1)
+        token_match = re.search(
+            r"/invitations/([^/]+)/accept/", mail.outbox[-1].body
+        )
+        self.assertIsNotNone(token_match)
+        return Invitation.objects.get(email=email), token_match.group(1)
+
+    def accept(self, token, username="new-member"):
+        return Client().post(
+            reverse("invitation_accept", args=[token]),
+            {
+                "username": username,
+                "password1": "Saxophone!Cedar84",
+                "password2": "Saxophone!Cedar84",
+            },
+        )
+
+    def test_admin_sends_single_use_expiring_invitation_and_member_can_join(self):
+        invitation, token = self.create_invitation()
+
+        self.assertEqual(mail.outbox[0].to, [invitation.email])
+        self.assertIn("one-time", mail.outbox[0].body)
+        self.assertEqual(invitation.token_digest, invitation.token_digest.lower())
+        self.assertNotEqual(invitation.token_digest, token)
+        lifetime = invitation.expires_at - invitation.created_at
+        self.assertLessEqual(lifetime, timedelta(seconds=7200))
+        self.assertGreater(lifetime, timedelta(seconds=7199))
+
+        accepted = self.accept(token)
+
+        self.assertRedirects(accepted, reverse("login"))
+        user = get_user_model().objects.get(username="new-member")
+        self.assertEqual(user.email, invitation.email)
+        self.assertTrue(user.is_active)
+        membership = Membership.objects.get(user=user)
+        self.assertEqual(membership.team, self.team)
+        self.assertEqual(membership.role, Membership.Role.MEMBER)
+        self.assertTrue(membership.is_active)
+        login_client = Client()
+        self.assertTrue(
+            login_client.login(
+                username="new-member", password="Saxophone!Cedar84"
+            )
+        )
+        invitation.refresh_from_db()
+        self.assertIsNotNone(invitation.accepted_at)
+        self.assertEqual(Client().get(reverse("invitation_accept", args=[token])).status_code, 400)
+
+    def test_invalid_and_expired_links_cannot_activate_an_account(self):
+        invitation, token = self.create_invitation()
+        invitation.expires_at = timezone.now() - timedelta(seconds=1)
+        invitation.save(update_fields=["expires_at"])
+
+        expired = self.accept(token)
+        invalid = Client().get(reverse("invitation_accept", args=["not-a-valid-token"]))
+
+        self.assertEqual(expired.status_code, 400)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(get_user_model().objects.filter(username="new-member").exists())
+        self.assertEqual(Membership.objects.count(), 2)
+
+    def test_invitation_reactivates_an_inactive_member_account(self):
+        former_member = get_user_model().objects.create_user(
+            username="former-member",
+            email="former@example.test",
+            password="Former!Password734",
+            is_active=False,
+        )
+        former_membership = Membership.objects.create(
+            team=self.team,
+            user=former_member,
+            role=Membership.Role.MEMBER,
+            is_active=False,
+        )
+        _, token = self.create_invitation("former@example.test")
+
+        response = self.accept(token, username="former-member")
+
+        self.assertRedirects(response, reverse("login"))
+        former_member.refresh_from_db()
+        former_membership.refresh_from_db()
+        self.assertTrue(former_member.is_active)
+        self.assertTrue(former_membership.is_active)
+        self.assertEqual(Membership.objects.filter(user=former_member).count(), 1)
+
+    def test_only_admin_can_send_invites_and_active_accounts_cannot_be_reinvited(self):
+        member_client = Client()
+        member_client.force_login(self.member)
+
+        self.assertEqual(member_client.get(self.url).status_code, 403)
+        self.assertEqual(
+            member_client.post(self.url, {"email": "person@example.test"}).status_code,
+            403,
+        )
+        duplicate = self.client.post(self.url, {"email": self.member.email})
+
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertContains(duplicate, "This email cannot be invited")
+        self.assertEqual(Invitation.objects.count(), 0)
+        self.assertEqual(mail.outbox, [])
+
+    def test_acceptance_never_creates_an_administrator(self):
+        token = "opaque-administrator-test-token"
+        Invitation.objects.create(
+            team=self.team,
+            email=self.admin.email,
+            token_digest=hashlib.sha256(token.encode()).hexdigest(),
+            invited_by=self.admin,
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+
+        response = self.accept(token, username="second-admin")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(get_user_model().objects.filter(username="second-admin").exists())
+        self.assertEqual(Membership.objects.filter(role=Membership.Role.ADMIN).count(), 1)
