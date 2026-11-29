@@ -105,3 +105,5 @@ celery -A config beat --loglevel=INFO
 ```
 
 In deployment, run the Django WSGI web process, Celery worker, and Celery Beat as separate process roles. Each role needs the same application release, database settings, Django secret, and broker configuration. The worker can be restarted independently of the web process; the broker must be available for queued work. Beat sends due periodic work to the broker, while the worker executes it. Keep these services stopped or unconfigured where automated recurring cycle behavior is not enabled. Use an authenticated, network-restricted broker in production.
+
+Beat checks for due cycle actions every five minutes. The jobs use the saved team-local schedule and persisted cycle week/state, so a delayed run catches up and a retry or worker restart does not duplicate a transition. Scheduled jobs operate on schedule-generated cycles. Without an optional team schedule, or for manually started MVP cycles, no scheduled transitions run.
